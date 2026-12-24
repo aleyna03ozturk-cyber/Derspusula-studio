@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>DersPusula Studio</title>
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#6366f1" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at 15% 15%, #1a1f45 0%, #0b1020 55%, #070a14 100%);
+      color: #f1f5f9;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow-x: hidden;
+    }
+    #bg-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+      pointer-events: none;
+    }
+    .glass {
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .glass-soft {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+    }
+    .dp-input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #f8fafc;
+      font-size: 14px;
+      outline: none;
+    }
+    .dp-input:focus { border-color: #818cf8; box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.25); }
+    .dp-btn {
+      padding: 10px 16px;
+      border-radius: 12px;
+      font-weight: 700;
+      font-size: 14px;
+      cursor: pointer;
+      transition: transform .15s, opacity .15s;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .dp-btn:active { transform: scale(0.97); }
+    .dp-btn-primary { background: linear-gradient(135deg, #6366f1, #ec4899); color: #fff; border: none; }
+    .dp-btn-emerald { background: linear-gradient(135deg, #059669, #10b981); color: #fff; border: none; }
+    .dp-btn-ghost { background: rgba(255, 255, 255, 0.08); color: #e2e8f0; border: 1px solid rgba(255, 255, 255, 0.12); }
+    .dp-btn-danger { background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.35); }
+    .tab-pill {
+      white-space: nowrap;
+      padding: 9px 14px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      background: rgba(255, 255, 255, 0.05);
+      color: #cbd5e1;
+      border: 1px solid transparent;
+      transition: .18s;
+    }
+    .tab-pill.active {
+      background: linear-gradient(135deg, rgba(99,102,241,.35), rgba(236,72,153,.3));
+      color: #fff;
+      border-color: rgba(129, 140, 248, 0.5);
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body>
+  <canvas id="bg-canvas"></canvas>
+
+  <!-- TOAST BİLDİRİMLERİ -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
+
+  <!-- YÜKLENİYOR EKRANI -->
+  <div id="loading-screen" class="relative z-10 min-h-screen flex items-center justify-center p-6">
+    <div class="glass rounded-3xl p-8 text-center max-w-sm w-full">
+      <div class="text-5xl mb-3 animate-bounce">🧭</div>
+      <h1 class="text-xl font-extrabold">DersPusula Studio</h1>
+      <p class="text-sm text-slate-300 mt-1">Bağlanıyor...</p>
+    </div>
+  </div>
+
+  <!-- GİRİŞ / KAYIT EKRANI -->
+  <div id="auth-screen" class="hidden relative z-10 min-h-screen flex items-center justify-center p-4">
+    <div class="glass rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl">
+      <div class="text-center mb-6">
+        <div class="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-500 to-pink-500 text-3xl mb-3 shadow-lg">🧭</div>
+        <h1 class="text-2xl font-extrabold tracking-tight">DersPusula Studio</h1>
+        <p class="text-xs text-slate-300 mt-1">1–12. Sınıf Akıllı Özel Ders, AI Analiz & Oyun Platformu</p>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-white/5 mb-5">
+        <button id="auth-tab-login" class="py-2 rounded-xl text-sm font-bold bg-indigo-500 text-white">Giriş Yap</button>
+        <button id="auth-tab-register" class="py-2 rounded-xl text-sm font-bold text-slate-300">Kayıt Ol</button>
+      </div>
+
+      <div id="auth-error" class="hidden mb-4 p-3 rounded-xl bg-red-500/20 border border-red-400/40 text-red-200 text-xs"></div>
+
+      <!-- GİRİŞ FORMU -->
+      <form id="login-form" class="space-y-3">
+        <div>
+          <label class="text-xs text-slate-300 block mb-1">E-posta</label>
+          <input id="login-email" type="email" required placeholder="ornek@mail.com" class="dp-input" />
+        </div>
+        <div>
+          <label class="text-xs text-slate-300 block mb-1">Şifre</label>
+          <input id="login-password" type="password" required minlength="6" placeholder="En az 6 karakter" class="dp-input" />
+        </div>
+        <button type="submit" class="dp-btn dp-btn-primary w-full mt-2">Giriş Yap</button>
+      </form>
+
+      <!-- KAYIT FORMU -->
+      <form id="register-form" class="hidden space-y-3">
+        <div>
+          <label class="text-xs text-slate-300 block mb-1">Ad Soyad</label>
+          <input id="reg-name" type="text" required placeholder="Adın Soyadın" class="dp-input" />
+        </div>
+        <div>
+          <label class="text-xs text-slate-300 block mb-1">E-posta</label>
+          <input id="reg-email" type="email" required placeholder="ornek@mail.com" class="dp-input" />
+        </div>
+        <div>
+          <label class="text-xs text-slate-300 block mb-1">Şifre</label>
+          <input id="reg-password" type="password" required minlength="6" placeholder="En az 6 karakter" class="dp-input" />
+        </div>
+        <div>
+          <label class="text-xs text-slate-300 block mb-1">Hesap Türü</label>
+          <select id="reg-role" class="dp-input">
+            <option value="student">🎓 Öğrenci</option>
+            <option value="teacher">👩‍🏫 Öğretmen</option>
+          </select>
+        </div>
+
+        <div id="reg-student-fields" class="space-y-3">
+          <div>
+            <label class="text-xs text-slate-300 block mb-1">Sınıf Seviyesi</label>
+            <select id="reg-grade" class="dp-input">
+              <option value="1">1. Sınıf</option>
+              <option value="2">2. Sınıf</option>
+              <option value="3">3. Sınıf</option>
+              <option value="4">4. Sınıf</option>
+              <option value="5">5. Sınıf</option>
+              <option value="6">6. Sınıf</option>
+              <option value="7">7. Sınıf</option>
+              <option value="8" selected>8. Sınıf (LGS)</option>
+              <option value="9">9. Sınıf</option>
+              <option value="10">10. Sınıf</option>
+              <option value="11">11. Sınıf</option>
+              <option value="12">12. Sınıf (TYT + AYT)</option>
+            </select>
+          </div>
+          <div id="reg-track-wrap" class="hidden">
+            <label class="text-xs text-slate-300 block mb-1">12. Sınıf AYT Alan Seçimi</label>
+            <select id="reg-track" class="dp-input">
+              <option value="SAY">Sayısal (SAY)</option>
+              <option value="EA">Eşit Ağırlık (EA)</option>
+              <option value="SOZ">Sözel (SÖZ)</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="reg-teacher-fields" class="hidden">
+          <label class="text-xs text-slate-300 block mb-1">Öğretmen Davet Kodu</label>
+          <input id="reg-invite" type="text" placeholder="İlk kurucu isen boş bırakabilirsin" class="dp-input" />
+          <p class="text-[11px] text-slate-400 mt-1">Sisteme ilk kayıt olan kişi otomatik <b>Kurucu Öğretmen</b> olur.</p>
+        </div>
+
+        <button type="submit" class="dp-btn dp-btn-primary w-full mt-2">Hesabı Oluştur</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ANA UYGULAMA İSKELETİ -->
+  <div id="app-shell" class="hidden relative z-10 min-h-screen flex flex-col">
+    <!-- ÜST BAR -->
+    <header class="sticky top-0 z-30 glass border-b border-white/10">
+      <div class="max-w-7xl mx-auto px-3 sm:px-5 py-3 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-pink-500 flex items-center justify-center text-xl shrink-0">🧭</div>
+          <div class="min-w-0">
+            <div class="font-extrabold text-sm sm:text-base truncate" id="topbar-title">DersPusula Studio</div>
+            <div class="flex items-center gap-1.5 text-[11px] text-slate-300 truncate">
+              <span id="topbar-user" class="truncate font-semibold"></span>
+              <span id="topbar-role-badge" class="px-2 py-0.5 rounded-full bg-indigo-500/30 text-indigo-200 font-bold"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button id="topbar-timer-pill" class="hidden px-2.5 py-1.5 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-200 text-xs font-bold"></button>
+          <button id="btn-open-bg" class="dp-btn dp-btn-ghost !px-2.5 !py-2 text-xs" title="Arka Plan Stüdyosu">🎨 <span class="hidden sm:inline">Tema</span></button>
+          <button id="btn-open-focus" class="dp-btn dp-btn-ghost !px-2.5 !py-2 text-xs" title="Odak Müziği & Kronometre">🎧 <span class="hidden sm:inline">Odak</span></button>
+          <button id="btn-open-notif" class="dp-btn dp-btn-ghost !px-2.5 !py-2 text-xs relative" title="Bildirimler & Telefon Push">
+            🔔
+            <span id="notif-badge" class="hidden absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-pink-500 text-white text-[10px] font-extrabold flex items-center justify-center">0</span>
+          </button>
+          <button id="btn-logout" class="dp-btn dp-btn-danger !px-2.5 !py-2 text-xs" title="Çıkış Yap">Çıkış</button>
+        </div>
+      </div>
+
+      <!-- SEKMELER -->
+      <div class="max-w-7xl mx-auto px-3 sm:px-5 pb-2.5">
+        <div id="nav-tabs" class="flex items-center gap-2 overflow-x-auto no-scrollbar"></div>
+      </div>
+    </header>
+
+    <!-- İÇERİK -->
+    <main id="main-content" class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-5 py-5 pb-14"></main>
+  </div>
+
+  <!-- GENEL MODAL -->
+  <div id="modal-overlay" class="hidden fixed inset-0 z-40 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+    <div class="glass rounded-3xl max-w-xl w-full max-h-[88vh] flex flex-col overflow-hidden shadow-2xl">
+      <div class="px-5 py-4 border-b border-white/10 flex items-center justify-between">
+        <h2 id="modal-title" class="font-extrabold text-base sm:text-lg"></h2>
+        <button id="btn-close-modal" class="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center text-sm font-bold">✕</button>
+      </div>
+      <div id="modal-body" class="p-5 overflow-y-auto space-y-4"></div>
+    </div>
+  </div>
+
+  <!-- MODÜLLER -->
+  <script src="./config.js"></script>
+  <script src="./mufredat.js"></script>
+  <script src="./ai-engine.js"></script>
+  <script src="./studio-fx.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
