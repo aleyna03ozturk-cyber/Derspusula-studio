@@ -60,9 +60,11 @@
       justify-content: center;
       gap: 6px;
     }
+    .dp-btn:disabled { opacity: 0.5; cursor: not-allowed; }
     .dp-btn:active { transform: scale(0.97); }
     .dp-btn-primary { background: linear-gradient(135deg, #6366f1, #ec4899); color: #fff; border: none; }
     .dp-btn-emerald { background: linear-gradient(135deg, #059669, #10b981); color: #fff; border: none; }
+    .dp-btn-amber { background: linear-gradient(135deg, #d97706, #f59e0b); color: #fff; border: none; }
     .dp-btn-ghost { background: rgba(255, 255, 255, 0.08); color: #e2e8f0; border: 1px solid rgba(255, 255, 255, 0.12); }
     .dp-btn-danger { background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.35); }
     .tab-pill {
@@ -97,7 +99,7 @@
     <div class="glass rounded-3xl p-8 text-center max-w-sm w-full">
       <div class="text-5xl mb-3 animate-bounce">🧭</div>
       <h1 class="text-xl font-extrabold">DersPusula Studio</h1>
-      <p class="text-sm text-slate-300 mt-1">Bağlanıyor...</p>
+      <p class="text-sm text-slate-300 mt-1">V2 yükleniyor...</p>
     </div>
   </div>
 
@@ -107,7 +109,7 @@
       <div class="text-center mb-6">
         <div class="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-500 to-pink-500 text-3xl mb-3 shadow-lg">🧭</div>
         <h1 class="text-2xl font-extrabold tracking-tight">DersPusula Studio</h1>
-        <p class="text-xs text-slate-300 mt-1">1–12. Sınıf Akıllı Özel Ders, AI Analiz & Oyun Platformu</p>
+        <p class="text-xs text-slate-300 mt-1">1–12. Sınıf Akıllı Özel Ders, AI Analiz, Düello & Dosya Platformu</p>
       </div>
 
       <div class="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-white/5 mb-5">
@@ -117,7 +119,6 @@
 
       <div id="auth-error" class="hidden mb-4 p-3 rounded-xl bg-red-500/20 border border-red-400/40 text-red-200 text-xs"></div>
 
-      <!-- GİRİŞ FORMU -->
       <form id="login-form" class="space-y-3">
         <div>
           <label class="text-xs text-slate-300 block mb-1">E-posta</label>
@@ -130,7 +131,6 @@
         <button type="submit" class="dp-btn dp-btn-primary w-full mt-2">Giriş Yap</button>
       </form>
 
-      <!-- KAYIT FORMU -->
       <form id="register-form" class="hidden space-y-3">
         <div>
           <label class="text-xs text-slate-300 block mb-1">Ad Soyad</label>
@@ -193,7 +193,6 @@
 
   <!-- ANA UYGULAMA İSKELETİ -->
   <div id="app-shell" class="hidden relative z-10 min-h-screen flex flex-col">
-    <!-- ÜST BAR -->
     <header class="sticky top-0 z-30 glass border-b border-white/10">
       <div class="max-w-7xl mx-auto px-3 sm:px-5 py-3 flex items-center justify-between gap-2">
         <div class="flex items-center gap-2.5 min-w-0">
@@ -210,8 +209,8 @@
         <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button id="topbar-timer-pill" class="hidden px-2.5 py-1.5 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-200 text-xs font-bold"></button>
           <button id="btn-open-bg" class="dp-btn dp-btn-ghost !px-2.5 !py-2 text-xs" title="Arka Plan Stüdyosu">🎨 <span class="hidden sm:inline">Tema</span></button>
-          <button id="btn-open-focus" class="dp-btn dp-btn-ghost !px-2.5 !py-2 text-xs" title="Odak Müziği & Kronometre">🎧 <span class="hidden sm:inline">Odak</span></button>
-          <button id="btn-open-notif" class="dp-btn dp-btn-ghost !px-2.5 !py-2 text-xs relative" title="Bildirimler & Telefon Push">
+          <button id="btn-open-focus" class="dp-btn dp-btn-ghost !px-2.5 !py-2 text-xs" title="Katı Odak & Ses Mikseri">🎧 <span class="hidden sm:inline">Odak</span></button>
+          <button id="btn-open-notif" class="dp-btn dp-btn-ghost !px-2.5 !py-2 text-xs relative" title="Bildirimler">
             🔔
             <span id="notif-badge" class="hidden absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-pink-500 text-white text-[10px] font-extrabold flex items-center justify-center">0</span>
           </button>
@@ -219,32 +218,30 @@
         </div>
       </div>
 
-      <!-- SEKMELER -->
       <div class="max-w-7xl mx-auto px-3 sm:px-5 pb-2.5">
         <div id="nav-tabs" class="flex items-center gap-2 overflow-x-auto no-scrollbar"></div>
       </div>
     </header>
 
-    <!-- İÇERİK -->
     <main id="main-content" class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-5 py-5 pb-14"></main>
   </div>
 
   <!-- GENEL MODAL -->
   <div id="modal-overlay" class="hidden fixed inset-0 z-40 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
-    <div class="glass rounded-3xl max-w-xl w-full max-h-[88vh] flex flex-col overflow-hidden shadow-2xl">
+    <div class="glass rounded-3xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
       <div class="px-5 py-4 border-b border-white/10 flex items-center justify-between">
-        <h2 id="modal-title" class="font-extrabold text-base sm:text-lg"></h2>
-        <button id="btn-close-modal" class="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center text-sm font-bold">✕</button>
+        <h2 id="modal-title" class="font-extrabold text-base sm:text-lg truncate pr-2"></h2>
+        <button id="btn-close-modal" class="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center text-sm font-bold shrink-0">✕</button>
       </div>
       <div id="modal-body" class="p-5 overflow-y-auto space-y-4"></div>
     </div>
   </div>
 
-  <!-- MODÜLLER -->
-  <script src="./config.js"></script>
-  <script src="./mufredat.js"></script>
-  <script src="./ai-engine.js?v=3"></script>
-  <script src="./studio-fx.js"></script>
-  <script src="./app.js"></script>
+  <!-- MODÜLLER (V2 Önbellek Kırıcılı) -->
+  <script src="./config.js?v=4"></script>
+  <script src="./mufredat.js?v=4"></script>
+  <script src="./ai-engine.js?v=4"></script>
+  <script src="./studio-fx.js?v=4"></script>
+  <script src="./app.js?v=4"></script>
 </body>
 </html>
