@@ -95,7 +95,7 @@ window.DP_AI = (function () {
         const data = await res.json();
         if (!res.ok) {
           lastErr = data?.error?.message || `HTTP ${res.status}`;
-          if (res.status === 404 || res.status === 400) continue; // Bir sonraki hızlı modeli dene
+          if (res.status === 404 || res.status === 400) continue;
           throw new Error(lastErr);
         }
         const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
@@ -193,13 +193,11 @@ Bu verilere göre hem öğrencinin hem öğretmenin uygulayabileceği net, motiv
   async function getGameContent(sb, apiKey, grade, subject, topic, gameType, forceNew = false) {
     const cacheKey = `${grade}__${subject}__${topic}__${gameType}`.toLowerCase();
 
-    // Önce önbelleğe bak (0.2 saniyede açılır!)
     if (sb && !forceNew) {
       const { data } = await sb.from("game_cache").select("payload").eq("cache_key", cacheKey).maybeSingle();
       if (data?.payload) return { fromCache: true, items: data.payload };
     }
 
-    // API anahtarı yoksa bile uygulamanın çökmemesi için akıllı yedek içerik
     if (!apiKey || !apiKey.trim()) {
       return { fromCache: false, fallback: true, items: buildFallbackGame(grade, subject, topic, gameType) };
     }
@@ -276,24 +274,31 @@ SADECE geçerli JSON döndür.`;
 })();
 
 // ============================================================
-// ANLIK BİLDİRİM MOTORU (Uygulama İçi Realtime + Telefona ntfy Push)
+// ANLIK BİLDİRİM MOTORU (Uygulama İçi Realtime + Supabase Üzerinden ntfy Push)
 // ============================================================
 window.DP_NOTIFY = (function () {
-  // Telefon kilit ekranına anlık bildirim gönder (iOS & Android ntfy.sh)
+  // Telefon kilit ekranına anlık bildirim gönder (CORS engeline takılmadan Supabase sunucusundan)
   async function sendPhonePush(channel, title, body) {
-    if (!channel || !channel.trim()) return;
+    const ch = (channel || "").trim();
+    const cfg = window.DP_CONFIG || {};
+    if (!ch || !cfg.SUPABASE_URL || !cfg.SUPABASE_ANON_KEY) return false;
     try {
-      await fetch(`https://ntfy.sh/${encodeURIComponent(channel.trim())}`, {
+      const res = await fetch(`${cfg.SUPABASE_URL}/rest/v1/rpc/send_phone_push`, {
         method: "POST",
         headers: {
-          "Title": "DersPusula Studio",
-          "Priority": "high",
-          "Tags": "bell,books"
+          "apikey": cfg.SUPABASE_ANON_KEY,
+          "Content-Type": "application/json"
         },
-        body: `${title}\n${body}`
+        body: JSON.stringify({
+          p_channel: ch,
+          p_title: title || "DersPusula Studio",
+          p_body: body || ""
+        })
       });
+      return res.ok;
     } catch (e) {
       console.warn("Push gönderimi atlandı:", e.message);
+      return false;
     }
   }
 
