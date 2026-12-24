@@ -1,6 +1,5 @@
 // DersPusula Studio - Ultra Hızlı Yapay Zeka, Görsel Sıkıştırma & Anlık Bildirim Motoru
 window.DP_AI = (function () {
-  // 1. GÖRSEL SIKIŞTIRMA (4-5 MB fotoğrafı 0.1 saniyede ~140 KB'ye düşürerek AI hızını 4-5x artırır)
   async function compressImage(file, maxWidth = 1024, quality = 0.72) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -44,7 +43,6 @@ window.DP_AI = (function () {
     });
   }
 
-  // Supabase Storage'a sıkıştırılmış görsel yükle
   async function uploadCompressedImage(sb, userId, folder, compressed) {
     if (!sb || !compressed?.blob) return null;
     const path = `${userId}/${folder}/${Date.now()}.jpg`;
@@ -59,7 +57,6 @@ window.DP_AI = (function () {
     return data?.publicUrl || null;
   }
 
-  // 2. ULTRA HIZLI GEMINI FLASH ÇAĞRISI (Yapılandırılmış JSON Çıktı)
   async function callGemini(apiKey, prompt, imageBase64 = null, jsonMode = true) {
     const key = (apiKey || "").trim();
     if (!key) throw new Error("Gemini API anahtarı ayarlı değil. Kurucu öğretmen Ayarlar panelinden anahtarı girmelidir.");
@@ -113,7 +110,6 @@ window.DP_AI = (function () {
     throw new Error("AI Analiz Hatası: " + lastErr);
   }
 
-  // 3. YANLIŞ / BOŞ SORU ANALİZİ
   async function analyzeMistake(apiKey, compressedImg, grade, track, studentNote = "") {
     const gradeLabel = window.DP_CURRICULUM.getGradeLabel(grade, track);
     const prompt = `Sen Türkiye MEB müfredatına hakim uzman bir özel ders koçusun.
@@ -133,7 +129,6 @@ Gönderilen soru fotoğrafını (veya metnini) analiz et ve SADECE şu JSON şem
     return await callGemini(apiKey, prompt, compressedImg?.base64 || null, true);
   }
 
-  // 4. DENEME KARNESİ FOTOĞRAFINDAN OTOMATİK NET OKUMA (LGS / TYT / AYT)
   async function parseExamScorecard(apiKey, compressedImg, examType, track = "SAY") {
     const tpl = window.DP_CURRICULUM.getExamTemplate(examType, track);
     const subjectNames = tpl.subjects.map((s) => `${s.name} (max ${s.max} soru)`).join(", ");
@@ -151,7 +146,6 @@ Not: subjects anahtarları tam olarak beklenen ders adlarıyla eşleşsin. Okuna
     return await callGemini(apiKey, prompt, compressedImg.base64, true);
   }
 
-  // 5. KİŞİYE ÖZEL AI HAFTALIK ÇALIŞMA ROTASI
   async function generateWeeklyRoute(apiKey, student, logs, mistakes, exams) {
     const gradeLabel = window.DP_CURRICULUM.getGradeLabel(student.grade, student.track);
     const topMistakes = mistakes
@@ -189,7 +183,6 @@ Bu verilere göre hem öğrencinin hem öğretmenin uygulayabileceği net, motiv
     return await callGemini(apiKey, prompt, null, true);
   }
 
-  // 6. HIZLI OYUN MOTORU + VERİTABANI ÖNBELLEĞİ (0.2 Saniyede Oyun Açma)
   async function getGameContent(sb, apiKey, grade, subject, topic, gameType, forceNew = false) {
     const cacheKey = `${grade}__${subject}__${topic}__${gameType}`.toLowerCase();
 
@@ -274,35 +267,63 @@ SADECE geçerli JSON döndür.`;
 })();
 
 // ============================================================
-// ANLIK BİLDİRİM MOTORU (Uygulama İçi Realtime + Supabase Üzerinden ntfy Push)
+// ANLIK BİLDİRİM MOTORU (Resmi Supabase RPC + Hata Gösterimi)
 // ============================================================
 window.DP_NOTIFY = (function () {
-  // Telefon kilit ekranına anlık bildirim gönder (CORS engeline takılmadan Supabase sunucusundan)
+  let _pushSb = null;
+
+  function getPushClient() {
+    if (_pushSb) return _pushSb;
+    const cfg = window.DP_CONFIG || {};
+    if (window.supabase && cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY) {
+      _pushSb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, {
+        auth: { persistSession: false, autoRefreshToken: false }
+      });
+    }
+    return _pushSb;
+  }
+
+  function showPushError(msg) {
+    const box = document.getElementById("toast-container");
+    if (!box) return;
+    const el = document.createElement("div");
+    el.className = "pointer-events-auto px-4 py-3 rounded-2xl border text-white text-xs sm:text-sm font-semibold shadow-xl bg-red-600/95 border-red-300/40";
+    el.textContent = "Push Hatası: " + msg;
+    box.appendChild(el);
+    setTimeout(() => el.remove(), 7000);
+  }
+
   async function sendPhonePush(channel, title, body) {
     const ch = (channel || "").trim();
-    const cfg = window.DP_CONFIG || {};
-    if (!ch || !cfg.SUPABASE_URL || !cfg.SUPABASE_ANON_KEY) return false;
+    if (!ch) return false;
+    const client = getPushClient();
+    if (!client) {
+      showPushError("Supabase bağlantısı bulunamadı.");
+      return false;
+    }
     try {
-      const res = await fetch(`${cfg.SUPABASE_URL}/rest/v1/rpc/send_phone_push`, {
-        method: "POST",
-        headers: {
-          "apikey": cfg.SUPABASE_ANON_KEY,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          p_channel: ch,
-          p_title: title || "DersPusula Studio",
-          p_body: body || ""
-        })
+      const { data, error } = await client.rpc("send_phone_push", {
+        p_channel: ch,
+        p_title: title || "DersPusula Studio",
+        p_body: body || ""
       });
-      return res.ok;
+      if (error) {
+        console.warn("Push RPC hatası:", error.message);
+        showPushError(error.message);
+        return false;
+      }
+      if (data === false) {
+        showPushError("Kanal veritabanında eşleşmedi (" + ch + ").");
+        return false;
+      }
+      return true;
     } catch (e) {
       console.warn("Push gönderimi atlandı:", e.message);
+      showPushError(e.message);
       return false;
     }
   }
 
-  // Tarayıcı yerel bildirimi (izin verilmişse)
   function showLocalNotification(title, body) {
     if (!("Notification" in window) || Notification.permission !== "granted") return;
     try {
@@ -316,7 +337,6 @@ window.DP_NOTIFY = (function () {
     } catch (_) {}
   }
 
-  // Öğrenci yeni bir şey eklediğinde tüm yetkili öğretmenlere hem uygulama içi hem telefona bildirim at
   async function notifyTeachers(sb, studentProfile, title, body, type = "student_update") {
     if (!sb || !studentProfile) return;
     try {
@@ -342,7 +362,6 @@ window.DP_NOTIFY = (function () {
     }
   }
 
-  // Öğretmen yeni ödev/not/ders/konu eklediğinde ilgili öğrenciye hem uygulama içi hem telefona bildirim at
   async function notifyStudent(sb, studentProfile, senderProfile, title, body, type = "teacher_update") {
     if (!sb || !studentProfile) return;
     try {
@@ -362,7 +381,6 @@ window.DP_NOTIFY = (function () {
     }
   }
 
-  // Ekip panosuna not eklendiğinde diğer öğretmenlere bildir
   async function notifyTeam(sb, senderProfile, allTeachers, title, body) {
     if (!sb || !senderProfile) return;
     try {
