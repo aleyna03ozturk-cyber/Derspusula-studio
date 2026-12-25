@@ -1,6 +1,6 @@
-// DersPusula Studio V2 - Ultra Hızlı Yapay Zeka, Dosya/Ses Yükleyici & Bildirim Motoru
+// DersPusula Studio V2.1 - Akıllı Model Seçici, Dosya/Ses Yükleyici & Bildirim Motoru
 window.DP_AI = (function () {
-  // 1. GÖRSEL SIKIŞTIRMA (4-5 MB fotoğrafı ~140 KB'ye düşürerek AI hızını 4-5x artırır)
+  // 1. GÖRSEL SIKIŞTIRMA
   async function compressImage(file, maxWidth = 1024, quality = 0.72) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -44,7 +44,6 @@ window.DP_AI = (function () {
     });
   }
 
-  // Supabase Storage'a sıkıştırılmış görsel yükle
   async function uploadCompressedImage(sb, userId, folder, compressed) {
     if (!sb || !compressed?.blob) return null;
     const path = `${userId}/${folder}/${Date.now()}.jpg`;
@@ -59,10 +58,9 @@ window.DP_AI = (function () {
     return data?.publicUrl || null;
   }
 
-  // V2: PDF, Fotoğraf, Belge veya Ses Kaydı Yükleyici (Çift Yönlü Dosya Kutusu & Sesli Not)
   async function uploadRawFile(sb, userId, folder, fileOrBlob, originalName = "dosya", contentType = "") {
     if (!sb || !fileOrBlob) throw new Error("Dosya bulunamadı.");
-    const maxBytes = 15 * 1024 * 1024; // 15 MB sınır
+    const maxBytes = 15 * 1024 * 1024;
     if (fileOrBlob.size > maxBytes) {
       throw new Error("Dosya boyutu 15 MB'den küçük olmalıdır.");
     }
@@ -87,58 +85,123 @@ window.DP_AI = (function () {
     };
   }
 
-  // 2. ULTRA HIZLI GEMINI FLASH ÇAĞRISI (Yapılandırılmış JSON Çıktı)
-  async function callGemini(apiKey, prompt, imageBase64 = null, jsonMode = true, maxTokens = 1800) {
+  // Güvenli JSON ayrıştırıcı
+  function parseSafeJson(rawText) {
+    const cleaned = String(rawText || "")
+      .replace(/^```json\s*/i, "")
+      .replace(/^```\s*/i, "")
+      .replace(/```$/i, "")
+      .trim();
+    try {
+      return JSON.parse(cleaned);
+    } catch (_) {
+      const start = cleaned.indexOf("{");
+      const end = cleaned.lastIndexOf("}");
+      if (start !== -1 && end > start) {
+        return JSON.parse(cleaned.slice(start, end + 1));
+      }
+      throw new Error("AI yanıtı tamamlanamadı, tekrar dene.");
+    }
+  }
+
+  // Hesaptaki aktif Flash modelini otomatik bulur
+  async function discoverFlashModel(key) {
+    try {
+      const res = await fetch(`[https://generativelanguage.googleapis.com/v1beta/models?key=$](https://generativelanguage.googleapis.com/v1beta/models?key=$){encodeURIComponent(key)}`);
+      if (!res.ok) return null;
+      const data = await res.json();
+      const list = (data.models || []).filter(
+        (m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent")
+      );
+      const preferred =
+        list.find((m) => /gemini-2\.5-flash(?!-image|-tts)/i.test(m.name)) ||
+        list.find((m) => /gemini-2\.0-flash(?!-image|-tts)/i.test(m.name)) ||
+        list.find((m) => /flash/i.test(m.name) && !/image|tts|audio|embedding/i.test(m.name)) ||
+        list.find((m) => /gemini/i.test(m.name) && !/embedding/i.test(m.name));
+      return preferred ? preferred.name.replace(/^models\//, "") : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // 2. GÜNCEL GEMINI ÇAĞRISI (Geniş Token Sınırı + Otomatik Model Keşfi)
+  async function callGemini(apiKey, prompt, imageBase64 = null, jsonMode = true, maxTokens = 4096) {
     const key = (apiKey || "").trim();
     if (!key) throw new Error("Gemini API anahtarı ayarlı değil. Kurucu öğretmen Ayarlar panelinden anahtarı girmelidir.");
 
     const primaryModel = window.DP_CONFIG?.GEMINI_MODEL || "gemini-2.5-flash";
-    const models = [primaryModel, "gemini-2.0-flash", "gemini-1.5-flash"];
+    const models = [...new Set([primaryModel, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"])];
 
     const parts = [{ text: prompt }];
     if (imageBase64) {
       parts.push({ inline_data: { mime_type: "image/jpeg", data: imageBase64 } });
     }
 
-    const body = {
-      contents: [{ parts }],
-      generationConfig: {
-        temperature: 0.25,
-        maxOutputTokens: maxTokens,
-        ...(jsonMode ? { responseMimeType: "application/json" } : {})
+    const requestModel = async (model) => {
+      const body = {
+        contents: [{ parts }],
+        generationConfig: {
+          temperature: 0.25,
+          maxOutputTokens: Math.max(4096, maxTokens),
+          ...(jsonMode ? { responseMimeType: "application/json" } : {})
+        }
+      };
+      const res = await fetch(
+        `[https://generativelanguage.googleapis.com/v1beta/models/$](https://generativelanguage.googleapis.com/v1beta/models/$){encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body)
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg = data?.error?.message || `HTTP ${res.status}`;
+        const err = new Error(msg);
+        err.status = res.status;
+        throw err;
       }
+      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+      if (!rawText) throw new Error("Boş yanıt döndü.");
+      return jsonMode ? parseSafeJson(rawText) : rawText;
     };
 
-    let lastErr = "Yapay zeka yanıt vermedi.";
+    let primaryErr = null;
+    let saw404Only = true;
+
     for (const model of models) {
       try {
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body)
-          }
-        );
-        const data = await res.json();
-        if (!res.ok) {
-          lastErr = data?.error?.message || `HTTP ${res.status}`;
-          if (res.status === 404 || res.status === 400) continue;
-          throw new Error(lastErr);
-        }
-        const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-        if (!rawText) throw new Error("Boş yanıt döndü.");
-        if (!jsonMode) return rawText;
-        const cleaned = rawText.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
-        return JSON.parse(cleaned);
+        return await requestModel(model);
       } catch (err) {
-        lastErr = err.message || String(err);
-        if (lastErr.includes("API key") || lastErr.includes("403") || lastErr.includes("429")) {
-          throw new Error(lastErr);
+        const st = err.status || 0;
+        const msg = err.message || String(err);
+        if (st === 401 || st === 403 || msg.toLowerCase().includes("api key not valid")) {
+          throw new Error("Gemini API anahtarı geçersiz veya yetkisiz. Ayarlar'dan anahtarı kontrol et.");
+        }
+        if (st !== 404) {
+          saw404Only = false;
+          if (!primaryErr) primaryErr = { status: st, message: msg };
+        } else if (!primaryErr) {
+          primaryErr = { status: 404, message: msg };
         }
       }
     }
-    throw new Error("AI Analiz Hatası: " + lastErr);
+
+    if (saw404Only) {
+      const autoModel = await discoverFlashModel(key);
+      if (autoModel && !models.includes(autoModel)) {
+        try {
+          return await requestModel(autoModel);
+        } catch (err) {
+          primaryErr = { status: err.status || 0, message: err.message || String(err) };
+        }
+      }
+    }
+
+    if (primaryErr?.status === 429) {
+      throw new Error("Ücretsiz AI istek limiti geçici olarak doldu. 1 dakika bekleyip tekrar dene.");
+    }
+    throw new Error("AI Analiz Hatası: " + (primaryErr?.message || "Yapay zeka yanıt vermedi."));
   }
 
   // 3. YANLIŞ / BOŞ SORU ANALİZİ
@@ -158,7 +221,7 @@ Gönderilen soru fotoğrafını (veya metnini) analiz et ve SADECE şu JSON şem
   "study_plan": "Öğrenciye ve öğretmene bu konu için somut çalışma önerisi",
   "priority": "Yüksek | Orta | Düşük"
 }`;
-    return await callGemini(apiKey, prompt, compressedImg?.base64 || null, true);
+    return await callGemini(apiKey, prompt, compressedImg?.base64 || null, true, 4096);
   }
 
   // 4. DENEME KARNESİ FOTOĞRAFINDAN OTOMATİK NET OKUMA
@@ -176,7 +239,7 @@ SADECE şu JSON formatında yanıt ver:
   }
 }
 Not: subjects anahtarları tam olarak beklenen ders adlarıyla eşleşsin. Okunamayan dersleri 0 bırak.`;
-    return await callGemini(apiKey, prompt, compressedImg.base64, true);
+    return await callGemini(apiKey, prompt, compressedImg.base64, true, 4096);
   }
 
   // 5. KİŞİYE ÖZEL AI HAFTALIK ÇALIŞMA ROTASI
@@ -214,10 +277,10 @@ Bu verilere göre net, motive edici bir haftalık çalışma rotası oluştur. S
   ],
   "teacher_note": "Özel ders öğretmenine sıradaki derste odaklanılması gereken 1-2 cümlelik tavsiye"
 }`;
-    return await callGemini(apiKey, prompt, null, true);
+    return await callGemini(apiKey, prompt, null, true, 4096);
   }
 
-  // 6. V2: AI KONU ÖZET & FORMÜL CEP KİTABI (Veritabanı Önbellekli)
+  // 6. AI KONU ÖZET & FORMÜL CEP KİTABI
   async function getStudyGuide(sb, apiKey, grade, subject, topic, forceNew = false) {
     const cacheKey = `${grade}__${subject}__${topic}`.toLowerCase();
     if (sb && !forceNew) {
@@ -238,7 +301,7 @@ SADECE şu JSON şemasıyla Türkçe yanıt ver:
     "answer": "Net cevap"
   }
 }`;
-    const guide = await callGemini(apiKey, prompt, null, true, 1600);
+    const guide = await callGemini(apiKey, prompt, null, true, 4096);
     if (sb && guide?.summary) {
       await sb.from("study_guides_cache").upsert(
         { cache_key: cacheKey, grade: Number(grade), subject, topic, payload: guide },
@@ -248,12 +311,12 @@ SADECE şu JSON şemasıyla Türkçe yanıt ver:
     return { fromCache: false, guide };
   }
 
-  // 7. V2: OKUL YAZILI PROVASI (10 Soruluk Karma / Test Yazılı + Cevap Anahtarı)
+  // 7. OKUL YAZILI PROVASI (10 Soruluk Karma / Test Yazılı)
   async function generateSchoolExamPractice(apiKey, grade, subject, title, topics = "") {
     const prompt = `Sen Türkiye MEB müfredatına hakim bir ${subject} öğretmenisin.
 ${grade}. Sınıf "${title}" okul yazılısı için gerçek sınav ayarında 10 soruluk yazılı provası hazırla.
 Çıkacak konular: ${topics || "Güncel dönem konuları"}.
-İlk 6 soru 4 şıklı çoktan seçmeli (options dolu), son 4 soru kısa cevaplı/klasik (options boş dizi []) olsun.
+İlk 6 soru 4 şıklı çoktan seçmeli (options dolu), son 4 soru kısa cevaplı/klasik (options boş dizi []) olsun. Açıklamalar kısa ve net (1 cümle) olsun.
 SADECE şu JSON formatında yanıt ver:
 {
   "title": "${grade}. Sınıf ${subject} - ${title} Provası",
@@ -262,16 +325,16 @@ SADECE şu JSON formatında yanıt ver:
     {
       "q": "Soru metni",
       "options": ["A şıkkı", "B şıkkı", "C şıkkı", "D şıkkı"],
-      "answer": "Doğru şık harfi veya kısa net çözüm/cevap",
-      "explanation": "1-2 cümlelik çözüm açıklaması",
+      "answer": "Doğru şık harfi veya kısa net cevap",
+      "explanation": "1 cümlelik çözüm açıklaması",
       "topic": "İlgili alt konu"
     }
   ]
 }`;
-    return await callGemini(apiKey, prompt, null, true, 3200);
+    return await callGemini(apiKey, prompt, null, true, 8192);
   }
 
-  // 8. V2: KİŞİYE ÖZEL 10 SORULUK PDF TELAFİ TESTİ (Hata Defterine Göre)
+  // 8. KİŞİYE ÖZEL 10 SORULUK PDF TELAFİ TESTİ
   async function generateRemedialTest(apiKey, student, mistakes = [], customTopicText = "") {
     const gradeLabel = window.DP_CURRICULUM.getGradeLabel(student.grade, student.track);
     const weakList = mistakes
@@ -281,26 +344,26 @@ SADECE şu JSON formatında yanıt ver:
     const focusTopics = customTopicText.trim() || (weakList.length ? weakList.join("; ") : `${gradeLabel} temel tekrar konuları`);
 
     const prompt = `Öğrenci: ${student.full_name} (${gradeLabel}).
-Öğrencinin en çok takıldığı konular ve eksik kazanımlar: ${focusTopics}.
-Bu eksiklere özel, kolaydan orta-zora giden 10 adet 4 şıklı çoktan seçmeli telafi testi hazırla.
+Öğrencinin takıldığı konular: ${focusTopics}.
+Bu konulara özel 10 adet 4 şıklı çoktan seçmeli telafi testi hazırla. Çözüm açıklamaları kısa (1 cümle) olsun.
 SADECE şu JSON formatında Türkçe yanıt ver:
 {
   "title": "${student.full_name} - Kişiye Özel Telafi Testi",
   "subtitle": "Hedef Konular: ${focusTopics.slice(0, 120)}",
   "questions": [
     {
-      "q": "Soru metni (tam ve çözülebilir olsun)",
+      "q": "Soru metni",
       "options": ["Şık 1", "Şık 2", "Şık 3", "Şık 4"],
       "answer": "A",
-      "explanation": "Kısa adım adım çözüm",
+      "explanation": "1 cümlelik çözüm",
       "topic": "Konu adı"
     }
   ]
 }`;
-    return await callGemini(apiKey, prompt, null, true, 3200);
+    return await callGemini(apiKey, prompt, null, true, 8192);
   }
 
-  // 9. HIZLI OYUN & 1v1 DÜELLO MOTORU + VERİTABANI ÖNBELLEĞİ
+  // 9. HIZLI OYUN & 1v1 DÜELLO MOTORU
   async function getGameContent(sb, apiKey, grade, subject, topic, gameType, forceNew = false) {
     const cacheKey = `${grade}__${subject}__${topic}__${gameType}`.toLowerCase();
 
@@ -330,7 +393,7 @@ Tamamen bu sınıf seviyesine ve MEB müfredatına uygun, net, hatasız Türkçe
 ${schemaPrompt}
 SADECE geçerli JSON döndür.`;
 
-    const res = await callGemini(apiKey, prompt, null, true);
+    const res = await callGemini(apiKey, prompt, null, true, 4096);
     const items = Array.isArray(res?.items) ? res.items : [];
 
     if (sb && items.length > 0) {
