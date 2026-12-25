@@ -1,5 +1,7 @@
-// DersPusula Studio V2.1 - Akıllı Model Seçici, Dosya/Ses Yükleyici & Bildirim Motoru
+// DersPusula Studio V2.2 - Link Bozulmasına Karşı Korumalı AI & Bildirim Motoru
 window.DP_AI = (function () {
+  const GEMINI_BASE = "https://" + "generativelanguage.googleapis.com" + "/v1beta/models";
+
   // 1. GÖRSEL SIKIŞTIRMA
   async function compressImage(file, maxWidth = 1024, quality = 0.72) {
     return new Promise((resolve, reject) => {
@@ -85,7 +87,6 @@ window.DP_AI = (function () {
     };
   }
 
-  // Güvenli JSON ayrıştırıcı
   function parseSafeJson(rawText) {
     const cleaned = String(rawText || "")
       .replace(/^```json\s*/i, "")
@@ -104,10 +105,9 @@ window.DP_AI = (function () {
     }
   }
 
-  // Hesaptaki aktif Flash modelini otomatik bulur
   async function discoverFlashModel(key) {
     try {
-      const res = await fetch(`[https://generativelanguage.googleapis.com/v1beta/models?key=$](https://generativelanguage.googleapis.com/v1beta/models?key=$){encodeURIComponent(key)}`);
+      const res = await fetch(`${GEMINI_BASE}?key=${encodeURIComponent(key)}`);
       if (!res.ok) return null;
       const data = await res.json();
       const list = (data.models || []).filter(
@@ -124,7 +124,7 @@ window.DP_AI = (function () {
     }
   }
 
-  // 2. GÜNCEL GEMINI ÇAĞRISI (Geniş Token Sınırı + Otomatik Model Keşfi)
+  // 2. GÜNCEL GEMINI ÇAĞRISI
   async function callGemini(apiKey, prompt, imageBase64 = null, jsonMode = true, maxTokens = 4096) {
     const key = (apiKey || "").trim();
     if (!key) throw new Error("Gemini API anahtarı ayarlı değil. Kurucu öğretmen Ayarlar panelinden anahtarı girmelidir.");
@@ -146,14 +146,12 @@ window.DP_AI = (function () {
           ...(jsonMode ? { responseMimeType: "application/json" } : {})
         }
       };
-      const res = await fetch(
-        `[https://generativelanguage.googleapis.com/v1beta/models/$](https://generativelanguage.googleapis.com/v1beta/models/$){encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body)
-        }
-      );
+      const url = `${GEMINI_BASE}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         const msg = data?.error?.message || `HTTP ${res.status}`;
