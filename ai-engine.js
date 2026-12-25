@@ -1,4 +1,4 @@
-// DersPusula Studio V2.2 - Link Bozulmasına Karşı Korumalı AI & Bildirim Motoru
+// DersPusula Studio V2.3 - Güncel Gemini 3.5/3.8 Modelleri & Güvenli Otomatik Seçici
 window.DP_AI = (function () {
   const GEMINI_BASE = "https://" + "generativelanguage.googleapis.com" + "/v1beta/models";
 
@@ -105,19 +105,28 @@ window.DP_AI = (function () {
     }
   }
 
-  async function discoverFlashModel(key) {
+  // Yalnızca metin/JSON üretebilen aktif modeli otomatik bulur (TTS, ses ve görsel modellerini dışlar)
+  async function discoverTextModel(key) {
     try {
       const res = await fetch(`${GEMINI_BASE}?key=${encodeURIComponent(key)}`);
       if (!res.ok) return null;
       const data = await res.json();
+      const isTextModel = (name) =>
+        /gemini/i.test(name) &&
+        !/tts|audio|image|live|transcribe|embedding|robotics|computer-use|deep-research|veo|imagen|lyria|banana/i.test(name);
       const list = (data.models || []).filter(
-        (m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent")
+        (m) =>
+          Array.isArray(m.supportedGenerationMethods) &&
+          m.supportedGenerationMethods.includes("generateContent") &&
+          isTextModel(m.name || "")
       );
       const preferred =
-        list.find((m) => /gemini-2\.5-flash(?!-image|-tts)/i.test(m.name)) ||
-        list.find((m) => /gemini-2\.0-flash(?!-image|-tts)/i.test(m.name)) ||
-        list.find((m) => /flash/i.test(m.name) && !/image|tts|audio|embedding/i.test(m.name)) ||
-        list.find((m) => /gemini/i.test(m.name) && !/embedding/i.test(m.name));
+        list.find((m) => /gemini-3\.5-flash-lite/i.test(m.name)) ||
+        list.find((m) => /gemini-3\.8-flash/i.test(m.name)) ||
+        list.find((m) => /gemini-3\.\d+-flash/i.test(m.name)) ||
+        list.find((m) => /gemini-helium/i.test(m.name)) ||
+        list.find((m) => /flash/i.test(m.name)) ||
+        list[0];
       return preferred ? preferred.name.replace(/^models\//, "") : null;
     } catch (_) {
       return null;
@@ -129,8 +138,19 @@ window.DP_AI = (function () {
     const key = (apiKey || "").trim();
     if (!key) throw new Error("Gemini API anahtarı ayarlı değil. Kurucu öğretmen Ayarlar panelinden anahtarı girmelidir.");
 
-    const primaryModel = window.DP_CONFIG?.GEMINI_MODEL || "gemini-2.5-flash";
-    const models = [...new Set([primaryModel, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"])];
+    const configured = (window.DP_CONFIG?.GEMINI_MODEL || "").trim();
+    const isLegacy = /gemini-(1\.5|2\.0|2\.5)-/i.test(configured);
+    const models = [
+      ...new Set([
+        ...(configured && !isLegacy ? [configured] : []),
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash",
+        "gemini-3.6-flash",
+        "gemini-3.1-flash-lite",
+        "gemini-3-flash-preview",
+        "gemini-helium"
+      ])
+    ];
 
     const parts = [{ text: prompt }];
     if (imageBase64) {
@@ -165,7 +185,6 @@ window.DP_AI = (function () {
     };
 
     let primaryErr = null;
-    let saw404Only = true;
 
     for (const model of models) {
       try {
@@ -176,23 +195,20 @@ window.DP_AI = (function () {
         if (st === 401 || st === 403 || msg.toLowerCase().includes("api key not valid")) {
           throw new Error("Gemini API anahtarı geçersiz veya yetkisiz. Ayarlar'dan anahtarı kontrol et.");
         }
-        if (st !== 404) {
-          saw404Only = false;
-          if (!primaryErr) primaryErr = { status: st, message: msg };
-        } else if (!primaryErr) {
-          primaryErr = { status: 404, message: msg };
+        if (st === 429) {
+          primaryErr = { status: 429, message: msg };
+          continue;
         }
+        if (!primaryErr) primaryErr = { status: st, message: msg };
       }
     }
 
-    if (saw404Only) {
-      const autoModel = await discoverFlashModel(key);
-      if (autoModel && !models.includes(autoModel)) {
-        try {
-          return await requestModel(autoModel);
-        } catch (err) {
-          primaryErr = { status: err.status || 0, message: err.message || String(err) };
-        }
+    const autoModel = await discoverTextModel(key);
+    if (autoModel && !models.includes(autoModel)) {
+      try {
+        return await requestModel(autoModel);
+      } catch (err) {
+        primaryErr = { status: err.status || 0, message: err.message || String(err) };
       }
     }
 
